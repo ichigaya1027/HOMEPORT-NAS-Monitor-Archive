@@ -1,0 +1,15 @@
+[Unit]
+Description=NAS Monitor
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/nas-monitor
+ExecStart=/opt/nas-monitor/venv/bin/python /opt/nas-monitor/app.py
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

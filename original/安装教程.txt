@@ -1,0 +1,37 @@
+安装
+sudo apt update
+sudo apt install -y python3 python3-pip python3-venv smartmontools lm-sensors
+
+# 建议在虚拟环境中运行
+cd /opt/nas-monitor
+python3 -m venv venv
+source venv/bin/activate
+
+pip install -i https://pypi.tuna.tsinghua.edu.cn/simple fastapi uvicorn psutil
+
+运行
+cd /opt/nas-monitor
+source bin/activate          # 如果用了虚拟环境
+python app.py
+
+开机自启
+创建 /etc/systemd/system/nas-monitor.service：
+
+[Unit]
+Description=NAS Lightweight Monitor
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/nas-monitor
+ExecStart=/opt/nas-monitor/bin/python /opt/nas-monitor/app.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+
+然后
+systemctl daemon-reload
+systemctl enable --now nas-monitor

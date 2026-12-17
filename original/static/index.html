@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+  <title>NAS 监控</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #0b0d11;
+      --card: #15181f;
+      --border: #252a35;
+      --text: #e8eaed;
+      --text-dim: #8b929e;
+      --accent: #3b82f6;
+      --green: #22c55e;
+      --yellow: #eab308;
+      --red: #ef4444;
+      --purple: #8b5cf6;
+      --cyan: #06b6d4;
+      --radius: 14px;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 18px;
+      padding: 4px 2px;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .header h1 { font-size: 1.25rem; font-weight: 600; letter-spacing: -0.02em; }
+    .header-right { display: flex; align-items: center; gap: 10px; }
+    .date { font-size: 0.85rem; color: var(--text-dim); }
+    .status {
+      display: flex; align-items: center; gap: 6px;
+      font-size: 0.8rem; color: var(--text-dim);
+      background: var(--card); padding: 5px 10px;
+      border-radius: 20px; border: 1px solid var(--border);
+    }
+    .dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--green); box-shadow: 0 0 6px var(--green);
+    }
+    .section-title {
+      font-size: 0.75rem; color: var(--text-dim);
+      text-transform: uppercase; letter-spacing: 0.06em;
+      margin: 20px 0 10px 2px; font-weight: 500;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+    @media (min-width: 768px) {
+      .grid { grid-template-columns: repeat(4, 1fr); }
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+    }
+    .card-label {
+      font-size: 0.72rem; color: var(--text-dim);
+      text-transform: uppercase; letter-spacing: 0.04em;
+      margin-bottom: 8px; font-weight: 500;
+    }
+    .card-value {
+      font-size: 1.7rem; font-weight: 650;
+      letter-spacing: -0.03em; line-height: 1.2;
+    }
+    .card-sub { font-size: 0.8rem; color: var(--text-dim); margin-top: 4px; }
+    .bar {
+      height: 4px; background: #252a35;
+      border-radius: 2px; margin-top: 12px; overflow: hidden;
+    }
+    .bar-fill { height: 100%; border-radius: 2px; transition: width 0.4s ease; }
+    .bar-fill.cpu { background: var(--accent); }
+    .bar-fill.mem { background: var(--purple); }
+    .bar-fill.arc { background: var(--cyan); }
+    .bar-fill.pool { background: var(--green); }
+    .metrics {
+      display: grid; grid-template-columns: 1fr 1fr;
+      gap: 8px; margin-top: 12px; padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+    .metric-label { color: var(--text-dim); font-size: 0.72rem; }
+    .metric-value { font-weight: 500; font-size: 0.88rem; margin-top: 1px; }
+    .charts {
+      display: grid; grid-template-columns: 1fr; gap: 12px;
+    }
+    @media (min-width: 700px) {
+      .charts { grid-template-columns: repeat(2, 1fr); }
+    }
+    .chart-card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 14px 16px 10px;
+    }
+    .chart-wrap { position: relative; height: 140px; }
+    .list-card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 4px 16px; margin-bottom: 12px;
+    }
+    .list-item {
+      padding: 12px 0; border-bottom: 1px solid var(--border);
+    }
+    .list-item:last-child { border-bottom: none; }
+    .list-title { font-weight: 550; font-size: 0.92rem; margin-bottom: 3px; }
+    .list-sub { font-size: 0.8rem; color: var(--text-dim); }
+    .badge {
+      display: inline-block; padding: 1px 7px; border-radius: 999px;
+      font-size: 0.68rem; font-weight: 500; margin-left: 6px; vertical-align: 1px;
+    }
+    .badge.online { background: rgba(34,197,94,0.15); color: var(--green); }
+    .badge.degraded { background: rgba(234,179,8,0.15); color: var(--yellow); }
+    .badge.faulted { background: rgba(239,68,68,0.15); color: var(--red); }
+    .temp-ok { color: var(--green); }
+    .temp-warn { color: var(--yellow); }
+    .temp-hot { color: var(--red); }
+    .problem-line { font-size: 0.78rem; color: var(--yellow); margin-top: 3px; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>NAS 实时监控</h1>
+    <div class="header-right">
+      <div class="date" id="current-date">--</div>
+      <div class="status">
+        <span class="dot" id="status-dot"></span>
+        <span id="update-time">连接中...</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <div class="card-label">CPU</div>
+      <div class="card-value" id="cpu-percent">--%</div>
+      <div class="card-sub" id="cpu-load">负载: --</div>
+      <div class="card-sub" id="cpu-temp">温度: --</div>
+      <div class="bar"><div class="bar-fill cpu" id="cpu-bar" style="width:0%"></div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-label">内存</div>
+      <div class="card-value" id="mem-percent">--%</div>
+      <div class="card-sub" id="mem-detail">-- / --</div>
+      <div class="bar"><div class="bar-fill mem" id="mem-bar" style="width:0%"></div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-label">ZFS ARC</div>
+      <div class="card-value" id="arc-hit">--%</div>
+      <div class="card-sub" id="arc-size">大小: --</div>
+      <div class="bar"><div class="bar-fill arc" id="arc-bar" style="width:0%"></div></div>
+      <div class="metrics">
+        <div>
+          <div class="metric-label">L2ARC 命中</div>
+          <div class="metric-value" id="l2-hit">--%</div>
+        </div>
+        <div>
+          <div class="metric-label">L2ARC 大小</div>
+          <div class="metric-value" id="l2-size">--</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-label">磁盘实时 IO</div>
+      <div class="metrics" style="border:none; padding-top:0; margin-top:4px;">
+        <div>
+          <div class="metric-label">读取</div>
+          <div class="metric-value" id="disk-read" style="font-size:1.1rem;">--</div>
+        </div>
+        <div>
+          <div class="metric-label">写入</div>
+          <div class="metric-value" id="disk-write" style="font-size:1.1rem;">--</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section-title">趋势</div>
+  <div class="charts">
+    <div class="chart-card">
+      <div class="card-label">CPU 使用率 (%)</div>
+      <div class="chart-wrap"><canvas id="chart-cpu"></canvas></div>
+    </div>
+    <div class="chart-card">
+      <div class="card-label">内存使用率 (%)</div>
+      <div class="chart-wrap"><canvas id="chart-mem"></canvas></div>
+    </div>
+    <div class="chart-card">
+      <div class="card-label">ARC 命中率 (%)</div>
+      <div class="chart-wrap"><canvas id="chart-arc"></canvas></div>
+    </div>
+    <div class="chart-card">
+      <div class="card-label">网络总下行 (MB/s)</div>
+      <div class="chart-wrap"><canvas id="chart-net"></canvas></div>
+    </div>
+  </div>
+
+  <div class="section-title">网络（物理网卡）</div>
+  <div class="list-card">
+    <div id="net-container">
+      <div class="list-item"><div class="list-sub">加载中...</div></div>
+    </div>
+  </div>
+
+  <div class="section-title">硬盘温度与健康</div>
+  <div class="list-card">
+    <div id="disk-temp-container">
+      <div class="list-item"><div class="list-sub">加载中...</div></div>
+    </div>
+  </div>
+
+  <div class="section-title">ZFS 存储池</div>
+  <div class="list-card">
+    <div id="pools-container">
+      <div class="list-item"><div class="list-sub">加载中...</div></div>
+    </div>
+  </div>
+
+  <div class="section-title">硬件配置</div>
+  <div class="list-card">
+    <div id="hardware-container">
+      <div class="list-item"><div class="list-sub">加载中...</div></div>
+    </div>
+  </div>
+
+  <script>
+    const REFRESH = 1000;
+    const MAX_POINTS = 60;
+    const history = { labels: [], cpu: [], mem: [], arc: [], net: [] };
+
+    const commonOptions = {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { display: false },
+        y: {
+          beginAtZero: true,
+          grid: { color: "rgba(255,255,255,0.05)" },
+          ticks: { color: "#8b929e", font: { size: 10 } }
+        }
+      }
+    };
+
+    function createChart(id, color, max = null) {
+      const opts = JSON.parse(JSON.stringify(commonOptions));
+      if (max !== null) opts.scales.y.max = max;
+      return new Chart(document.getElementById(id), {
+        type: "line",
+        data: {
+          labels: history.labels,
+          datasets: [{
+            data: id === "chart-cpu" ? history.cpu :
+                  id === "chart-mem" ? history.mem :
+                  id === "chart-arc" ? history.arc : history.net,
+            borderColor: color,
+            backgroundColor: color + "26",
+            fill: true, tension: 0.35, pointRadius: 0, borderWidth: 2
+          }]
+        },
+        options: opts
+      });
+    }
+
+    const chartCpu = createChart("chart-cpu", "#3b82f6", 100);
+    const chartMem = createChart("chart-mem", "#8b5cf6", 100);
+    const chartArc = createChart("chart-arc", "#06b6d4", 100);
+    const chartNet = createChart("chart-net", "#22c55e");
+
+    function tempClass(t) {
+      if (t == null) return "";
+      if (t >= 55) return "temp-hot";
+      if (t >= 45) return "temp-warn";
+      return "temp-ok";
+    }
+
+    function healthBadge(h) {
+      h = (h || "").toUpperCase();
+      if (h === "ONLINE") return '<span class="badge online">ONLINE</span>';
+      if (h === "DEGRADED") return '<span class="badge degraded">DEGRADED</span>';
+      return '<span class="badge faulted">' + (h || "UNKNOWN") + '</span>';
+    }
+
+    function pushHistory(cpu, mem, arc, netMB) {
+      history.labels.push("");
+      history.cpu.push(cpu);
+      history.mem.push(mem);
+      history.arc.push(arc);
+      history.net.push(netMB);
+      if (history.labels.length > MAX_POINTS) {
+        history.labels.shift();
+        history.cpu.shift();
+        history.mem.shift();
+        history.arc.shift();
+        history.net.shift();
+      }
+      chartCpu.update("none");
+      chartMem.update("none");
+      chartArc.update("none");
+      chartNet.update("none");
+    }
+
+    function updateDate() {
+      const now = new Date();
+      const options = { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' };
+      document.getElementById("current-date").textContent = now.toLocaleDateString('zh-CN', options);
+    }
+
+    async function loadHardware() {
+      try {
+        const res = await fetch("/api/hardware");
+        const hw = await res.json();
+        const hwBox = document.getElementById("hardware-container");
+        let html = "";
+
+        html += '<div class="list-item"><div class="list-title">CPU</div><div class="list-sub">' +
+          (hw.cpu || "未知") + '（' + hw.cpu_cores + '核 / ' + hw.cpu_threads + '线程）</div></div>';
+
+        html += '<div class="list-item"><div class="list-title">内存</div><div class="list-sub">' +
+          (hw.memory_total || "未知") + '</div></div>';
+
+        html += '<div class="list-item"><div class="list-title">主板</div><div class="list-sub">' +
+          (hw.motherboard || "未知") + '</div></div>';
+
+        html += '<div class="list-item"><div class="list-title">BIOS</div><div class="list-sub">' +
+          (hw.bios || "未知") + '</div></div>';
+
+        if (hw.gpu && hw.gpu.length > 0) {
+          html += '<div class="list-item"><div class="list-title">显卡</div><div class="list-sub">' +
+            hw.gpu.join("<br>") + '</div></div>';
+        } else {
+          html += '<div class="list-item"><div class="list-title">显卡</div><div class="list-sub">未检测到独立显卡</div></div>';
+        }
+
+        if (hw.nics && hw.nics.length > 0) {
+          html += '<div class="list-item"><div class="list-title">网卡</div><div class="list-sub">' +
+            hw.nics.join("<br>") + '</div></div>';
+        } else {
+          html += '<div class="list-item"><div class="list-title">网卡</div><div class="list-sub">未检测到</div></div>';
+        }
+
+        if (hw.disks && hw.disks.length > 0) {
+          const diskHtml = hw.disks.map(function(d) {
+            return d.name + " · " + d.model + " · " + d.size;
+          }).join("<br>");
+          html += '<div class="list-item"><div class="list-title">硬盘</div><div class="list-sub">' +
+            diskHtml + '</div></div>';
+        }
+
+        hwBox.innerHTML = html;
+      } catch (e) {
+        document.getElementById("hardware-container").innerHTML =
+          '<div class="list-item"><div class="list-sub">获取硬件信息失败</div></div>';
+      }
+    }
+
+    async function update() {
+      try {
+        const res = await fetch("/api/stats");
+        const data = await res.json();
+
+        // CPU
+        document.getElementById("cpu-percent").textContent = data.cpu.percent + "%";
+        document.getElementById("cpu-load").textContent =
+          "负载: " + data.cpu.load_1 + " / " + data.cpu.load_5 + " / " + data.cpu.load_15;
+        document.getElementById("cpu-bar").style.width = Math.min(data.cpu.percent, 100) + "%";
+
+        const cpuTempEl = document.getElementById("cpu-temp");
+        if (data.cpu.temp !== null && data.cpu.temp !== undefined) {
+          let maxText = "";
+          if (data.cpu.max_temp !== null && data.cpu.max_temp !== undefined) {
+            maxText = "（最高 " + data.cpu.max_temp + "°C）";
+          }
+          cpuTempEl.innerHTML = "温度: <span class=\"" + tempClass(data.cpu.temp) + "\">" +
+            data.cpu.temp + "°C</span>" + maxText;
+        } else {
+          cpuTempEl.textContent = "温度: 不可用";
+        }
+
+        // 内存
+        document.getElementById("mem-percent").textContent = data.memory.percent + "%";
+        document.getElementById("mem-detail").textContent =
+          data.memory.used_human + " / " + data.memory.total_human;
+        document.getElementById("mem-bar").style.width = data.memory.percent + "%";
+
+        // ARC
+        document.getElementById("arc-hit").textContent = data.arc.hit_rate + "%";
+        document.getElementById("arc-size").textContent =
+          data.arc.size_human + " / " + data.arc.max_human;
+        const arcPct = data.arc.max > 0 ? (data.arc.size / data.arc.max * 100) : 0;
+        document.getElementById("arc-bar").style.width = Math.min(arcPct, 100) + "%";
+        document.getElementById("l2-hit").textContent = data.arc.l2_hit_rate + "%";
+        document.getElementById("l2-size").textContent = data.arc.l2_size_human;
+
+        // 总磁盘 IO
+        document.getElementById("disk-read").textContent = data.disk_io.read_human;
+        document.getElementById("disk-write").textContent = data.disk_io.write_human;
+
+        // 历史
+        const netDownMBps = data.network_total.down_speed / (1024 * 1024);
+        pushHistory(data.cpu.percent, data.memory.percent, data.arc.hit_rate, +netDownMBps.toFixed(2));
+
+        // 网络
+        const netBox = document.getElementById("net-container");
+        if (data.network && data.network.length) {
+          netBox.innerHTML = data.network.map(function(n) {
+            return '<div class="list-item">' +
+              '<div class="list-title">' + n.name + '</div>' +
+              '<div class="list-sub">↓ ' + n.down_human + ' &nbsp;·&nbsp; ↑ ' + n.up_human +
+              '<br>累计: ↓ ' + n.total_recv + ' &nbsp;·&nbsp; ↑ ' + n.total_sent + '</div></div>';
+          }).join("");
+        } else {
+          netBox.innerHTML = '<div class="list-item"><div class="list-sub">无物理网卡数据</div></div>';
+        }
+
+        // 硬盘温度 + 每盘速度
+        const diskBox = document.getElementById("disk-temp-container");
+        if (data.disk_temps && data.disk_temps.length > 0) {
+          diskBox.innerHTML = data.disk_temps.map(function(d) {
+            var tStr = (d.temp !== null && d.temp !== undefined)
+              ? "<span class=\"" + tempClass(d.temp) + "\">" + d.temp + "°C</span>"
+              : "N/A";
+            if (d.max_temp !== null && d.max_temp !== undefined) {
+              tStr += "（最高 " + d.max_temp + "°C）";
+            }
+            var healthHtml = d.health === "健康"
+              ? "<span class=\"temp-ok\">健康</span>"
+              : "<span class=\"temp-hot\">警告</span>";
+            var problemHtml = "";
+            if (d.problems && d.problems.length > 0) {
+              problemHtml = d.problems.map(function(p) {
+                return "<div class=\"problem-line\">· " + p.id + " " + p.name + ": " + p.value + "</div>";
+              }).join("");
+            }
+            var speedStr = "";
+            if (d.read_human && d.write_human) {
+              speedStr = "<div class=\"list-sub\">读取 " + d.read_human + " &nbsp;·&nbsp; 写入 " + d.write_human + "</div>";
+            }
+            return "<div class=\"list-item\">" +
+              "<div class=\"list-title\">" + d.device + " · " + d.serial + "</div>" +
+              "<div class=\"list-sub\">" + d.model + " · " + tStr + " · " + healthHtml + "</div>" +
+              speedStr +
+              problemHtml +
+              "</div>";
+          }).join("");
+        } else {
+          diskBox.innerHTML = '<div class="list-item"><div class="list-sub">未获取到硬盘信息</div></div>';
+        }
+
+        // ZFS 池
+        const poolBox = document.getElementById("pools-container");
+        if (data.pools && data.pools.length) {
+          poolBox.innerHTML = data.pools.map(function(p) {
+            return '<div class="list-item">' +
+              '<div class="list-title">' + p.name + ' ' + healthBadge(p.health) + '</div>' +
+              '<div class="list-sub">' + p.alloc + ' / ' + p.size +
+              '（已用 ' + p.capacity + ' · 碎片 ' + p.frag + '）</div>' +
+              '<div class="bar" style="margin-top:8px"><div class="bar-fill pool" style="width:' +
+              p.capacity + '%"></div></div></div>';
+          }).join("");
+        } else {
+          poolBox.innerHTML = '<div class="list-item"><div class="list-sub">未检测到 ZFS 池</div></div>';
+        }
+
+        document.getElementById("status-dot").style.background = "var(--green)";
+        document.getElementById("update-time").textContent = new Date().toLocaleTimeString();
+        updateDate();
+      } catch (e) {
+        document.getElementById("status-dot").style.background = "var(--red)";
+        document.getElementById("update-time").textContent = "连接失败";
+      }
+    }
+
+    updateDate();
+    update();
+    loadHardware();
+    setInterval(update, REFRESH);
+  </script>
+</body>
+</html>
